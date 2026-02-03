@@ -1,0 +1,21 @@
+{
+  "name": "hyper-tab-preview",
+  "version": "1.0.0",
+  "description": "Show a mini terminal preview when hovering over tabs in Hyper",
+  "main": "index.js",
+  "author": "Evan Livingston",
+  "license": "MIT",
+  "keywords": [
+    "hyper",
+    "hyper-plugin",
+    "tab-preview",
+    "terminal"
+  ],
+  "repository": {
+    "type": "git",
+    "url": ""
+  },
+  "dependencies": {
+    "anser": "^2.1.1"
+  }
+}
