@@ -1,5 +1,3 @@
-console.log('[hyper-tab-preview] Plugin file being loaded...');
-
 // Configuration defaults
 const defaultConfig = {
   previewWidth: 320,
@@ -212,22 +210,13 @@ function cleanupTerminalInstance(uid) {
 
 // Use getTermProps to inject onDecorated callback - this is the official Hyper API
 exports.getTermProps = (uid, parentProps, props) => {
-  console.log('[hyper-tab-preview] getTermProps called with uid:', uid);
   const existingOnDecorated = props?.onDecorated;
   return Object.assign({}, props || {}, {
     onDecorated: (term) => {
       if (term) {
-        console.log('[hyper-tab-preview] Terminal decorated:', uid, 'has xterm:', !!term.term);
-        // Store both the Term component and try to get xterm
         terminalInstances.set(uid, term);
-        console.log('[hyper-tab-preview] terminalInstances now has', terminalInstances.size, 'entries');
-
-        // If term.term exists (the xterm instance), log it
-        if (term.term) {
-          console.log('[hyper-tab-preview] xterm instance available for:', uid);
-        }
+        debugLog('Terminal registered:', uid);
       }
-      // Call parent's onDecorated if it exists
       if (existingOnDecorated) {
         existingOnDecorated(term);
       }
@@ -254,9 +243,6 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
-
-// Reusable segment object to reduce allocations
-const segmentPool = { text: '', fg: null, bg: null, bold: false, italic: false, underline: false, dim: false };
 
 // Extract styled HTML from a terminal line
 function getStyledLineHtml(line, xtermTheme = null) {
@@ -530,53 +516,37 @@ exports.onRendererWindow = (window) => {
   function getTabsInfo() {
     const state = window.store?.getState();
     if (!state) {
-      console.log('[hyper-tab-preview] getTabsInfo: no state');
       return { tabs: [], activeUid: null };
     }
 
-    // Debug: log the full state structure on first call
-    if (!cachedTabsInfo) {
-      console.log('[hyper-tab-preview] State keys:', Object.keys(state));
-      console.log('[hyper-tab-preview] termGroups:', state.termGroups);
-      console.log('[hyper-tab-preview] sessions:', state.sessions);
+    // Use termGroups object reference as cache version
+    const stateVersion = state.termGroups;
+    if (cachedTabsInfo && cachedTabsStateVersion === stateVersion) {
+      return cachedTabsInfo;
     }
-
-    // Temporarily disable cache for debugging
-    // const stateVersion = state.termGroups;
-    // if (cachedTabsInfo && cachedTabsStateVersion === stateVersion) {
-    //   return cachedTabsInfo;
-    // }
 
     const activeUid = state.sessions?.activeUid;
     const termGroups = state.termGroups?.termGroups || {};
     const activeSessions = state.termGroups?.activeSessions || {};
 
-    console.log('[hyper-tab-preview] activeUid:', activeUid);
-    console.log('[hyper-tab-preview] termGroups keys:', Object.keys(termGroups));
-    console.log('[hyper-tab-preview] activeSessions:', activeSessions);
-
     // Get active session for a termGroup (handles splits)
     function getActiveSessionForGroup(groupUid) {
       const group = termGroups[groupUid];
-      console.log('[hyper-tab-preview] getActiveSessionForGroup:', groupUid, 'group:', group);
       if (!group) return null;
 
       // If this group has a direct session, return it
       if (group.sessionUid) {
-        console.log('[hyper-tab-preview] Found sessionUid:', group.sessionUid);
         return group.sessionUid;
       }
 
       // Otherwise check activeSessions for this group
       const activeChild = activeSessions[groupUid];
       if (activeChild) {
-        console.log('[hyper-tab-preview] Found activeChild:', activeChild);
         return getActiveSessionForGroup(activeChild);
       }
 
       // Fallback: check children
       if (group.children && group.children.length > 0) {
-        console.log('[hyper-tab-preview] Checking children:', group.children);
         return getActiveSessionForGroup(group.children[0]);
       }
 
@@ -586,37 +556,26 @@ exports.onRendererWindow = (window) => {
     // In Hyper, each TAB is a root termGroup (parentUid === null)
     // Get tab order from state - try termGroupsOrder first, fall back to finding root groups
     let termGroupsOrder = state.termGroups?.termGroupsOrder || [];
-    console.log('[hyper-tab-preview] termGroupsOrder from state:', termGroupsOrder);
 
     // If termGroupsOrder is empty, find root termGroups directly
     if (termGroupsOrder.length === 0) {
-      console.log('[hyper-tab-preview] termGroupsOrder empty, finding root termGroups...');
-      // Log full termGroups structure to understand it
-      console.log('[hyper-tab-preview] Full termGroups structure:', JSON.stringify(state.termGroups, null, 2));
-
-      // Root termGroups have parentUid === null (these are the tabs)
       termGroupsOrder = Object.keys(termGroups).filter(uid => {
-        const group = termGroups[uid];
-        console.log('[hyper-tab-preview] Checking group', uid, '- parentUid:', group.parentUid);
-        return group.parentUid === null;
+        return termGroups[uid].parentUid === null;
       });
-      console.log('[hyper-tab-preview] Found root termGroups:', termGroupsOrder);
     }
 
     // Build tabs array in display order
     const tabs = [];
     for (const termGroupUid of termGroupsOrder) {
       const sessionUid = getActiveSessionForGroup(termGroupUid);
-      console.log('[hyper-tab-preview] termGroupUid:', termGroupUid, '-> sessionUid:', sessionUid);
       if (sessionUid) {
         tabs.push(sessionUid);
       }
     }
-    console.log('[hyper-tab-preview] Final tabs array:', tabs);
 
     // Cache the result
     cachedTabsInfo = { tabs, activeUid };
-    cachedTabsStateVersion = state.termGroups; // Use termGroups object as version marker
+    cachedTabsStateVersion = stateVersion;
 
     return cachedTabsInfo;
   }
@@ -712,14 +671,10 @@ exports.onRendererWindow = (window) => {
   }
 
   function showPreview(tabElement, uid) {
-    console.log('[hyper-tab-preview] showPreview called for UID:', uid);
-
     currentTabElement = tabElement;
 
     const term = findTerminalForSession(uid);
-    console.log('[hyper-tab-preview] Terminal found:', !!term, 'terminalInstances size:', terminalInstances.size);
     const lines = term ? getTerminalContent(term, pluginConfig.previewLines, pluginConfig.colorSupport) : [];
-    console.log('[hyper-tab-preview] Got', lines.length, 'lines of content');
 
     lastContentHash = hashContent(lines);
     tooltip.innerHTML = buildPreviewContent(lines);
@@ -769,9 +724,6 @@ exports.onRendererWindow = (window) => {
   function handleMouseOver(e) {
     let tabEl = e.target;
 
-    // Debug: log what element we're hovering
-    console.log('[hyper-tab-preview] mouseover target:', tabEl.tagName, tabEl.className);
-
     while (tabEl && tabEl !== document.body) {
       const classList = tabEl.classList;
       if (classList && (
@@ -780,7 +732,6 @@ exports.onRendererWindow = (window) => {
         classList.contains('tab_textInner') ||
         tabEl.getAttribute('data-is-tab')
       )) {
-        console.log('[hyper-tab-preview] Found tab element:', tabEl.className);
         while (tabEl && !tabEl.classList?.contains('tab_tab')) {
           tabEl = tabEl.parentElement;
         }
@@ -812,7 +763,6 @@ exports.onRendererWindow = (window) => {
 
     const { tabs, activeUid } = getTabsInfo();
     const uid = tabs[tabIndex];
-    console.log('[hyper-tab-preview] Tab index:', tabIndex, 'UID:', uid, 'Active UID:', activeUid, 'All tabs:', tabs);
 
     // Don't show preview for active tab
     if (!uid || uid === activeUid) {
