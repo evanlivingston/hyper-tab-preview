@@ -27,7 +27,7 @@ Or install locally:
 
 ```bash
 cd ~/.hyper_plugins/local
-git clone https://github.com/yourusername/hyper-tab-preview.git
+git clone https://github.com/evanlivingston/hyper-tab-preview.git
 ```
 
 Then add to `localPlugins` in your `.hyper.js`:
